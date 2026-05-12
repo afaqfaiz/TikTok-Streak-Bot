@@ -210,16 +210,78 @@ def load_cookies(driver, cookie_file):
         logging.exception(e)
         return False
 
-def wait_for_element(driver, by, value, timeout=20):
+def switch_to_iframe_with_element(driver,element_xpath,timeout=35):
+    """
+    Finds the iframe containing the target element
+    and switches Selenium into it.
+    """
+
+    driver.switch_to.default_content()
+
+    # wait until iframes exist
+    WebDriverWait(driver, timeout).until(
+        EC.presence_of_all_elements_located((By.TAG_NAME, "iframe"))
+    )
+
+    iframes = driver.find_elements(By.TAG_NAME, "iframe")
+
+    logging.info(f"Found {len(iframes)} iframe(s)")
+
+    for index, iframe in enumerate(iframes):
+        try:
+            driver.switch_to.default_content()
+            driver.switch_to.frame(iframe)
+
+            logging.info(f"Checking iframe #{index}")
+
+            elements = driver.find_elements(By.XPATH, element_xpath)
+
+            if elements:
+                logging.info(f"Element found inside iframe #{index}")
+                return True
+
+        except Exception as e:
+            logging.warning(f"Iframe #{index} failed: {e}")
+
+    driver.switch_to.default_content()
+    return False
+
+
+def wait_for_element(driver, by, value, timeout=35):
     try:
-        element_present = EC.presence_of_element_located((by, value))
-        WebDriverWait(driver, timeout).until(element_present)
+        # first try normal page
+        try:
+            WebDriverWait(driver, 5).until(
+                EC.presence_of_element_located((by, value))
+            )
+            logging.info(f"Element found in main document: {value}")
+            return True
+
+        except TimeoutException:
+            logging.info("Element not in main document. Checking iframes...")
+
+        # try inside iframes
+        iframe_found = switch_to_iframe_with_element(driver,value,timeout)
+
+        if not iframe_found:
+            logging.error(
+                f"Element not found in any iframe: {value}"
+            )
+            return False
+
+        # wait again after switching to correct iframe
+        WebDriverWait(driver, timeout).until(
+            EC.presence_of_element_located((by, value))
+        )
+
         logging.info(f"Element found: {by}={value}")
         return True
-    except TimeoutException:
-        logging.error(f"Timeout waiting for element: {by}={value} (in {timeout}s)")
-        return False
 
+    except TimeoutException:
+        logging.error(
+            f"Timeout waiting for element: {by}={value}"
+        )
+        return False
 def find_and_click_conversation(driver, username):
     logging.info(f"Searching for conversation with '{username}'...")
     try:
